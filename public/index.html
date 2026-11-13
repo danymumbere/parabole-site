@@ -23,7 +23,7 @@
         <!-- En-tête -->
         <div style="text-align: center; margin-bottom: 3rem;">
             <h1 style="color: var(--primary); font-size: 2.5rem;">Une nouvelle histoire, chaque jour.</h1>
-            <p style="color: var(--text-muted); margin-top: 1rem;">Lisez et téléchargez nos récits illustrés gratuitement.</p>
+            <p style="color: var(--text-muted); margin-top: 1rem;">Lisez, écoutez et téléchargez nos récits illustrés gratuitement.</p>
         </div>
         
         <!-- Grille des histoires avec accès direct au PDF -->
@@ -155,10 +155,12 @@
             <div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center;">
                 <p id="video-loading-text" style="color: white; padding: 1rem;">Préparation de la vidéo...</p>
                 <video id="story-video-player" controls playsinline style="width: 100%; height: 100%; display: none;"></video>
+                <iframe id="story-video-frame" title="Vidéo de la parabole" style="width: 100%; height: 100%; border: 0; display: none;" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
             </div>
             <!-- Texte de la scène en cours, synchronisé avec la vidéo -->
             <p id="video-caption" style="margin-top: 1rem; min-height: 3em; font-size: 1rem; line-height: 1.5; color: var(--text-muted);"></p>
             <a id="video-download-btn" class="btn btn-outline hidden" href="#" download style="margin-top: 0.75rem;">⬇️ Télécharger la vidéo</a>
+            <a id="video-youtube-link" class="btn btn-outline hidden" href="#" target="_blank" rel="noopener" style="margin-top: 0.75rem;">▶️ Voir sur YouTube</a>
         </div>
     </div>
 

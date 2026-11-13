@@ -1,0 +1,88 @@
+/* Page d'une histoire (/histoire/:id) */
+.story-page { max-width: 780px; }
+
+.story-head { text-align: center; margin-bottom: 1.5rem; }
+.story-head h1 { color: var(--primary); font-size: 2.2rem; line-height: 1.25; }
+.story-verse { color: var(--accent); margin-top: 0.5rem; font-size: 0.95rem; }
+
+.story-cover {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: var(--radius);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+}
+
+.story-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+    margin: 1.5rem 0;
+}
+.story-actions .btn { text-align: center; }
+
+/* Lecteur à voix haute (reste visible en haut pendant la lecture) */
+.reader {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--card-bg);
+    border: 1px solid #e3e8ec;
+    border-radius: var(--radius);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+    padding: 1rem;
+    margin-bottom: 1.5rem;
+}
+.reader-modes { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 0.8rem; font-size: 0.95em; }
+.reader-modes label { cursor: pointer; }
+.reader-modes input:disabled + * , .reader-modes label:has(input:disabled) { color: #aaa; cursor: not-allowed; }
+.reader-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rd-speed { margin-left: auto; font-size: 0.85em; color: var(--text-muted); }
+.rd-speed select { margin-left: 4px; padding: 0.3rem; border-radius: 6px; border: 1px solid #ccd; }
+.reader-status { margin-top: 0.6rem; font-size: 0.85em; color: var(--text-muted); min-height: 1.2em; }
+
+/* Scènes */
+.story-scene {
+    margin-bottom: 2.5rem;
+    padding: 0.5rem;
+    border-radius: var(--radius);
+    transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+.story-scene img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 1rem;
+    background: #eceff1;
+}
+.scene-text p {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.15rem;
+    line-height: 1.8;
+    margin-bottom: 1rem;
+}
+.story-scene.is-reading {
+    background: #fff8e1;
+    box-shadow: 0 0 0 3px #f6d776;
+}
+
+.story-promo {
+    margin: 3rem 0 1rem;
+    padding: 1rem;
+    text-align: center;
+    background: #f4f6f7;
+    border-radius: var(--radius);
+    color: var(--text-muted);
+}
+.story-promo a { color: var(--accent); font-weight: bold; text-decoration: none; }
+
+@media (max-width: 600px) {
+    .story-head h1 { font-size: 1.7rem; }
+    .rd-speed { margin-left: 0; width: 100%; }
+}

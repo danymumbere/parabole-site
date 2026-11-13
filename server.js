@@ -5,15 +5,19 @@ const fs = require('fs');
 const connectDB = require('./config/db');
 const { generateStory } = require('./services/llmService');
 const { generateImage } = require('./services/imageService');
-const { createPDF } = require('./services/pdfService');
+const { getStoryPdf } = require('./services/pdfService');
 const Story = require('./models/Story');
 const Subscriber = require('./models/Subscriber');
 const Request = require('./models/Request');
 const { CATEGORY_MIN_AMOUNT } = require('./models/Request');
 const webpush = require('web-push');
-const { uploadToCloud, uploadImageFromUrl } = require('./services/cloudService');
+const { uploadImageFromUrl } = require('./services/cloudService');
 const mongoose = require('mongoose');
-const { generateStoryVideo, computeDurations, pruneVideos } = require('./services/videoService');
+const { enqueueVideo, getVideoState } = require('./services/videoJobs');
+const { renderStoryPage, slugify } = require('./services/storyTemplates');
+
+// URL publique du site (notifications, pages d'histoires, lien publicitaire du PDF)
+const SITE_URL = (process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || 'https://parabole-bible-service.onrender.com').replace(/\/+$/, '');
 const { startKeepAlive } = require('./services/keepAlive');
 const { narrateAndUpload } = require('./services/ttsService');
 
@@ -213,14 +217,53 @@ app.get('/api/stories', async (req, res) => {
     }
 });
 
-// --- VIDÉO À LA DEMANDE ---
-// Les vidéos sont compilées avec FFmpeg au premier clic puis gardées en cache sur le disque
-// (éphémère sur Render : elles seront simplement recompilées après un redéploiement/redémarrage).
-const VIDEO_DIR = path.join(__dirname, 'public', 'videos');
-const MAX_CACHED_VIDEOS = parseInt(process.env.MAX_CACHED_VIDEOS || '10', 10);
-const videoJobs = new Map();      // storyId -> { status: 'processing' | 'error', error? }
-let videoQueue = Promise.resolve(); // une seule compilation à la fois (protège la RAM/CPU de Render)
+// --- PAGE HTML D'UNE HISTOIRE ---
+// Générée à partir de la base de données (le disque de Render est éphémère : aucune page n'est stockée).
+app.get('/histoire/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.isValidObjectId(id)) return res.status(404).send('Histoire introuvable.');
 
+        const story = await Story.findById(id).lean();
+        if (!story) return res.status(404).send('Histoire introuvable.');
+
+        // Anciennes histoires sans scènes en base : on garde leur ancien PDF
+        if (!story.scenes || story.scenes.length === 0) {
+            return story.pdfUrl ? res.redirect(story.pdfUrl) : res.status(404).send('Histoire indisponible.');
+        }
+
+        res.set('Cache-Control', 'public, max-age=300');
+        res.type('html').send(renderStoryPage(story, SITE_URL));
+    } catch (error) {
+        console.error("Erreur page histoire :", error);
+        res.status(500).send('Erreur serveur.');
+    }
+});
+
+// --- PDF À LA DEMANDE ---
+// Fabriqué à la première demande (quelques secondes), puis servi depuis un cache temporaire.
+app.get('/histoire/:id/pdf', async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.isValidObjectId(id)) return res.status(404).send('Histoire introuvable.');
+
+        const story = await Story.findById(id).lean();
+        if (!story) return res.status(404).send('Histoire introuvable.');
+        if (!story.scenes || story.scenes.length === 0) {
+            return story.pdfUrl ? res.redirect(story.pdfUrl) : res.status(404).send('PDF indisponible.');
+        }
+
+        const filePath = await getStoryPdf(story, SITE_URL);
+        res.download(filePath, `${slugify(story.title)}.pdf`);
+    } catch (error) {
+        console.error("Erreur génération PDF :", error);
+        if (!res.headersSent) res.status(500).send('Impossible de générer le PDF pour le moment. Réessayez dans un instant.');
+    }
+});
+
+// --- VIDÉO ---
+// La vidéo est normalement compilée (et envoyée sur YouTube) par la pipeline, juste après la publication.
+// Cette route ne fait que lire l'état ; elle ne lance une compilation qu'en secours (fichier perdu après un redémarrage).
 app.get('/api/stories/:id/video', async (req, res) => {
     try {
         const { id } = req.params;
@@ -233,57 +276,39 @@ app.get('/api/stories/:id/video', async (req, res) => {
             return res.status(404).json({ error: "Aucune vidéo disponible pour cette histoire." });
         }
 
-        const fileName = `video-${story._id}.mp4`;
-        const localPath = path.join(VIDEO_DIR, fileName);
-        const payload = {
-            status: 'ready',
-            videoUrl: `/videos/${fileName}`,
-            durations: computeDurations(story.scenes),
-            captions: story.scenes.map(s => s.texte)
-        };
-
-        // 1. Déjà compilée -> on la renvoie tout de suite
-        if (fs.existsSync(localPath)) {
-            return res.json(payload);
-        }
-
-        // 2. Compilation en cours ou échouée
-        const job = videoJobs.get(id);
-        if (job && job.status === 'processing') {
-            return res.status(202).json({ status: 'processing' });
-        }
-        if (job && job.status === 'error') {
-            videoJobs.delete(id); // le prochain clic relancera une tentative
+        const state = getVideoState(story);
+        if (state.status === 'processing') return res.status(202).json(state);
+        if (state.status === 'error') {
             return res.status(500).json({ status: 'error', error: "La compilation de la vidéo a échoué. Réessayez." });
         }
-
-        // 3. Lancement de la compilation en arrière-plan (file d'attente)
-        videoJobs.set(id, { status: 'processing' });
-        console.log(`Compilation de la vidéo : ${story.title}`);
-        videoQueue = videoQueue.then(async () => {
-            try {
-                await generateStoryVideo(story.scenes, localPath);
-                videoJobs.delete(id);
-                await pruneVideos(VIDEO_DIR, MAX_CACHED_VIDEOS);
-                console.log(`Vidéo prête : ${fileName}`);
-            } catch (err) {
-                console.error("Erreur FFmpeg :", err);
-                videoJobs.set(id, { status: 'error', error: err.message });
-            }
-        });
-
-        return res.status(202).json({ status: 'processing' });
+        return res.json(state);
     } catch (error) {
         console.error("Erreur route vidéo :", error);
         res.status(500).json({ error: "Erreur serveur" });
     }
 });
 
+// Déclenchement manuel (développeur) : compile + envoie sur YouTube une histoire existante (rattrapage des anciennes histoires)
+app.post('/api/admin/stories/:id/video', async (req, res) => {
+    try {
+        const { devCode } = req.body || {};
+        if (!devCode || devCode !== process.env.DEV_CODE) {
+            return res.status(403).json({ error: "Code développeur incorrect." });
+        }
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ error: "Identifiant invalide." });
+        }
+        enqueueVideo(req.params.id); // en arrière-plan
+        res.status(202).json({ message: "Compilation / envoi YouTube mis en file d'attente." });
+    } catch (error) {
+        console.error("Erreur admin vidéo :", error);
+        res.status(500).json({ error: "Erreur serveur" });
+    }
+});
 
-// S'assurer que le dossier public existe
-if (!fs.existsSync('./public/pdfs')){
-    fs.mkdirSync('./public/pdfs', { recursive: true });
-}
+
+
+// S'assurer que le dossier des vidéos existe (les PDF ne sont plus écrits dans public/)
 if (!fs.existsSync('./public/videos')){
     fs.mkdirSync('./public/videos', { recursive: true });
 }
@@ -296,93 +321,82 @@ async function runParabolePipeline() {
         // 1. Génération de l'histoire
         console.log("1. Rédaction de l'histoire...");
         const storyData = await generateStory();
-        
-        // 2. Génération de la couverture
+
+        // 2. Génération de la couverture, puis sécurisation sur le Cloud
         console.log("2. Création de la couverture...");
         const coverPrompt = `Cover art for a book titled '${storyData.titre}'. Main character: ${storyData.consistance.personnagePrincipal}.`;
-        // CORRECTION : On l'appelle bien tempCoverUrl
-        const tempCoverUrl = await generateImage(coverPrompt);
-
-        // --- NOUVELLE ÉTAPE : SÉCURISATION DE L'IMAGE ---
-        console.log("2.5. Sauvegarde de la couverture sur le Cloud...");
-        const cloudCoverUrl = await uploadImageFromUrl(tempCoverUrl, 'parabole_covers');
+        const tempCoverPath = await generateImage(coverPrompt);
+        const cloudCoverUrl = await uploadImageFromUrl(tempCoverPath, 'parabole_covers');
+        await fs.promises.unlink(tempCoverPath).catch(() => {});
         console.log(`Couverture sécurisée à l'adresse : ${cloudCoverUrl}`);
 
-        // 3. Génération des scènes
+        // 3. Illustration + narration de chaque scène (URLs Cloudinary permanentes)
         console.log("3. Illustration des scènes...");
-        const scenesWithImages = [];   // URLs temporaires -> utilisées pour le PDF
-        const scenesForDb = [];        // URLs Cloudinary permanentes -> utilisées pour la vidéo
+        const scenesForDb = [];
         for (const scene of storyData.scenes) {
             console.log('Illustration de la scène...');
-            // MAGIE ICI : On passe l'URL de la couverture (cloudCoverUrl) comme référence pour garder le même style/personnage !
-            const imageUrl = await generateImage(scene.imagePrompt, cloudCoverUrl);
-            scenesWithImages.push({ texte: scene.texte, imageUrl });
+            const tempImagePath = await generateImage(scene.imagePrompt, cloudCoverUrl);
+            // Si l'envoi échoue, on arrête la pipeline : une histoire sans image permanente ne pourrait ni s'afficher, ni donner de PDF/vidéo
+            const permanentUrl = await uploadImageFromUrl(tempImagePath, 'parabole_scenes');
+            await fs.promises.unlink(tempImagePath).catch(() => {});
 
-            // Les URLs de génération sont souvent temporaires : on sécurise chaque scène sur le Cloud
-            let permanentUrl = imageUrl;
-            try {
-                permanentUrl = await uploadImageFromUrl(imageUrl, 'parabole_scenes');
-            } catch (err) {
-                console.error("Sauvegarde cloud de la scène échouée (URL temporaire conservée) :", err.message);
-            }
-
-            // Narration à voix haute (Gemini TTS) : générée UNE fois ici, réutilisée à chaque compilation vidéo
+            // Narration à voix haute (Gemini TTS) : générée UNE fois ici, réutilisée par la voix IA du site et par la vidéo
             let audioUrl, audioDuration;
             try {
                 console.log('Narration de la scène...');
                 ({ audioUrl, audioDuration } = await narrateAndUpload(scene.texte));
             } catch (err) {
-                console.error("Narration échouée (la scène sera muette dans la vidéo) :", err.message);
+                console.error("Narration échouée (la scène n'aura pas de voix IA) :", err.message);
             }
 
             scenesForDb.push({ texte: scene.texte, imageUrl: permanentUrl, audioUrl, audioDuration });
         }
 
-        // 4. Génération du PDF
-        console.log("4. Assemblage du PDF...");
-        const filename = `parabole-${Date.now()}.pdf`;
-        const pdfPath = `./public/pdfs/${filename}`; // p minuscule
-        // CORRECTION : On utilise pdfPath
-        await createPDF(storyData, tempCoverUrl, scenesWithImages, pdfPath);
-
-        // --- NOUVELLE ÉTAPE : UPLOAD CLOUD ---
-        console.log("4.5. Envoi du PDF vers le Cloud...");
-        // CORRECTION : On utilise pdfPath
-        const cloudPdfUrl = await uploadToCloud(pdfPath, 'parabole_pdfs');
-        console.log(`PDF sécurisé à l'adresse : ${cloudPdfUrl}`);
-
-        // 5. Sauvegarde en Base de Données
-        console.log("5. Sauvegarde en BD...");
+        // 4. Sauvegarde en Base de Données (plus de PDF stocké : il est généré à la demande depuis la page de l'histoire)
+        console.log("4. Sauvegarde en BD...");
         const newStory = new Story({
             title: storyData.titre,
             verse: storyData.verset,
-            pdfUrl: cloudPdfUrl,
             coverImageUrl: cloudCoverUrl,
             scenes: scenesForDb
         });
         await newStory.save();
+        const storyUrl = `${SITE_URL}/histoire/${newStory._id}`;
+        console.log(`Histoire publiée : ${storyUrl}`);
 
-        // 6. ENVOI DES NOTIFICATIONS PUSH
-        console.log("6. Envoi des notifications...");
+        // 5. ENVOI DES NOTIFICATIONS PUSH (le lien ouvre la page de l'histoire)
+        console.log("5. Envoi des notifications...");
         const payload = JSON.stringify({
             title: "Nouvelle Parabole Disponible !",
             body: `L'histoire du jour inspirée de ${storyData.verset} vient de sortir.`,
-            url: cloudPdfUrl // CORRECTION : Redirige vers Cloudinary
+            url: storyUrl
         });
 
         const subscribers = await Subscriber.find();
-        
-        // On envoie le message à tous les abonnés en parallèle
-        const pushPromises = subscribers.map(sub => 
+        const pushPromises = subscribers.map(sub =>
             webpush.sendNotification(sub.subscription, payload)
             .catch(err => {
                 console.error("Erreur d'envoi à un abonné (peut-être désinscrit):", err);
-                if(err.statusCode === 410) {
+                if (err.statusCode === 410) {
                     return Subscriber.deleteOne({ _id: sub._id });
                 }
             })
         );
         await Promise.all(pushPromises);
+
+        // 6. Préparation du PDF (cache) : le premier clic sur "Télécharger le PDF" sera instantané.
+        //    Un échec ici est sans gravité : le PDF sera fabriqué à la demande.
+        try {
+            console.log("6. Préparation du PDF...");
+            await getStoryPdf(newStory.toObject(), SITE_URL);
+        } catch (err) {
+            console.error("Pré-génération du PDF échouée (il sera fabriqué à la demande) :", err.message);
+        }
+
+        // 7. Compilation de la vidéo, puis envoi sur YouTube : la vidéo est prête quand l'utilisateur clique sur "Vidéo".
+        //    (Séquentiel : PDF puis vidéo, pour ne jamais faire tourner Chromium et FFmpeg en même temps.)
+        console.log("7. Compilation de la vidéo (et envoi YouTube)...");
+        await enqueueVideo(newStory._id);
 
         console.log("=== Pipeline terminée avec succès ! ===");
     } catch (error) {
