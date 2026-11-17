@@ -13,7 +13,7 @@ const axios = require('axios');
 // Modèles essayés dans l'ordre. Le premier est le plus qualitatif ; le second respecte mieux le format 16:9.
 const DEFAULT_IMAGE_MODELS = [
     '@cf/black-forest-labs/flux-1-schnell',
-    '@cf/bytedance/stable-diffusion-xl-lightning'
+    '@cf/black-forest-labs/flux-2-klein-9b'
 ];
 
 const WIDTH = 1024;
