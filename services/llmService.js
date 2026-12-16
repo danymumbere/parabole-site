@@ -26,7 +26,9 @@ async function generateStory() {
     const step1Prompt = `Trouve un verset ou une séquence biblique intéressante ou inspirante. 
     IMPORTANT: Avec comme thème : ${selectedTheme}, choisis d'abord un verset qui correspond.
     Analyse l'idée et le message spirituel qui en découlent.
-    Ensuite, agis comme un directeur créatif et rédige un prompt détaillé destiné à un écrivain. Ce prompt devra exiger de l'écrivain qu'il rédige une histoire moderne, profonde et subtile (une parabole moderne) qui transmet ce message implicitement (le thème de l'histoire est: ${selectedTheme}), comme Jésus expliquait au moyen de paraboles. 
+    Ensuite, agis comme un directeur créatif et rédige un prompt détaillé destiné à un écrivain. Ce prompt devra exiger de l'écrivain qu'il rédige une histoire moderne, profonde et subtile (une parabole moderne) qui transmet ce message implicitement (le thème de l'histoire est: ${selectedTheme}).
+    Voici le scénario de base :
+    Le personnage principal a une personnalité opposée au verset et vit une situation difficile. Il vient à Jésus, qui est le second personnage, pour une conversation et modifie la trajectoire de la situation grâce aux paroles de la vie de la parole faite chair. 
     Décris dans ce prompt l'ambiance, les thèmes à aborder, le développement émotionnel, et précise que le personnage principal DOIT avoir un nom original et se trouver dans un décor de rêve qui est familier au lecteur cible.
     IMPORTANT : Ne rédige pas l'histoire toi-même. Rédige UNIQUEMENT le prompt détaillé pour l'écrivain.`;
 
