@@ -23,14 +23,13 @@ async function generateStory() {
     // ==========================================
     // ÉTAPE 1 : PROMPT DIRECTEUR (Réflexion)
     // ==========================================
-    const step1Prompt = `Trouve un verset ou une séquence biblique intéressante ou inspirante. 
-    IMPORTANT: Avec comme thème : ${selectedTheme}, choisis d'abord un verset qui correspond.
-    Analyse l'idée et le message spirituel qui en découlent.
-    Ensuite, agis comme un directeur créatif et rédige un prompt détaillé destiné à un écrivain. Ce prompt devra exiger de l'écrivain qu'il rédige une histoire moderne, profonde et subtile (une parabole moderne) qui transmet ce message implicitement (le thème de l'histoire est: ${selectedTheme}).
-    Voici le scénario de base :
-    Le personnage principal a une personnalité opposée au verset et vit une situation difficile. Il vient à Jésus, qui est le second personnage, pour une conversation et modifie la trajectoire de la situation grâce aux paroles de la vie de la parole faite chair. 
-    Décris dans ce prompt l'ambiance, les thèmes à aborder, le développement émotionnel, et précise que le personnage principal DOIT avoir un nom original et se trouver dans un décor de rêve qui est familier au lecteur cible.
-    IMPORTANT : Ne rédige pas l'histoire toi-même. Rédige UNIQUEMENT le prompt détaillé pour l'écrivain.`;
+    const step1Prompt = `Tu es un Pasteur Chrétien. Trouve un verset ou une séquence biblique intéressante ou inspirante sur ce thème ${selectedTheme}.
+    Analyse l'idée et le message biblique qui en découlent.
+    Rédige un prompt détaillé destiné à un écrivain. Ce prompt devra exiger de l'écrivain qu'il rédige une parabole moderne qui transmet ce message explicitement par le personnage de Jésus.
+    Voici le scénario de base à expliquer textuellement dans ton prompt:
+    "Le personnage principal a une personnalité opposée au verset et vit une situation difficile. Il vient à Jésus, qui est le second personnage, pour une conversation et modifie la trajectoire de la situation grâce aux paroles de la vie de la parole faite chair.". 
+    Précise que le personnage principal DOIT avoir un nom original et se trouver dans un décor de rêve qui est familier au lecteur cible (ce sont des contraintes pour favoriser la créativité). Il faut aussi que Jésus ait son mom et son apparence classique explicitement précisés.
+    `;
 
     console.log(`Étape 1 : Création du prompt directeur (Thème du jour: ${selectedTheme})...`);
     // On passe "false" car on attend du texte brut, pas du JSON
@@ -40,15 +39,15 @@ async function generateStory() {
     // ==========================================
     // ÉTAPE 2 : RÉDACTION ET FORMATAGE JSON
     // ==========================================
-    const step2Prompt = `Voici des directives créatives pour écrire une parabole moderne :
+    const step2Prompt = `Voici mes directives créatives:
     ---
     ${writerPrompt}
     ---
     En suivant rigoureusement ces directives, rédige l'histoire.
     Renvoie UNIQUEMENT un JSON strict avec cette structure :
     {
-      "verset": "Référence du verset qui a inspiré l'histoire",
-      "titre": "Titre de l'histoire",
+      "verset": "Référence et verset qui a inspiré l'histoire",
+      "titre": "Titre percutant de l'histoire qui répond à ce que le lecteur doit trouver comme réponse dans l'histoire",
       "consistance": {
         "personnagePrincipal": "Description physique en anglais, ex: 'A young man with short brown hair, wearing a simple blue jacket'",
         "lieuPrincipal": "Description en anglais",
